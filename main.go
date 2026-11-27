@@ -193,7 +193,7 @@ func run(cmd *cobra.Command, args []string) {
 	}
 }
 
-func bail(format string, args ...interface{}) {
+func bail(format string, args ...any) {
 	log.Errorf(format, args...)
 	os.Exit(1)
 }
