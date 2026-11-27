@@ -159,28 +159,42 @@ func run(cmd *cobra.Command, args []string) {
 				ssh.Dial("tcp", peer.TailscaleIPs[0].String()+":22", sshConfig)
 				if currentKey != nil {
 					data := currentKey.Marshal()
+					typ := "SSHFP"
 					for hashType, hashFunc := range hashTypes {
-						typ := "SSHFP"
+						prefix := fmt.Sprintf("%d %d ", keyTypes[keyType], hashType)
+						record := fmt.Sprintf("%s%x", prefix, hashFunc(data))
+						found := false
+						for _, entry := range entries {
+							if entry.Name == name && entry.Type == typ && strings.HasPrefix(entry.Content, prefix) {
+								if entry.Content == record {
+									log.Debugf("%s record for %s.%s has not changed", typ, name, domain)
+								} else {
+									log.Infof("SSH key changed, removing %s records for %s.%s, so they can be recreated", typ, name, domain)
+									err := repo.RemoveDNSEntry(domain, entry)
+									if err != nil {
+										bail("Unable to delete %s record for %s: %s", typ, name, err)
+									}
+									found = true
+									break // We don't need to check again, data has been deleted
+								}
+							}
+						}
+						if found {
+							break // Ag
+						}
+					}
+					for hashType, hashFunc := range hashTypes {
 						prefix := fmt.Sprintf("%d %d ", keyTypes[keyType], hashType)
 						record := fmt.Sprintf("%s%x", prefix, hashFunc(data))
 						found := false
 						for _, entry := range entries {
 							if entry.Name == name && entry.Type == typ && strings.HasPrefix(entry.Content, prefix) {
 								found = true
-								if entry.Content == record {
-									log.Debugf("%s record for %s.%s has not changed", typ, name, domain)
-								} else {
-									log.Infof("updating %s record for %s.%s from %s to %s", typ, name, domain, entry.Content, record)
-									entry.Content = record
-									err := repo.UpdateDNSEntry(domain, entry)
-									if err != nil {
-										bail("Unable to update %s record for %s: %s", typ, name, err)
-									}
-								}
+								break
 							}
 						}
 						if !found {
-							log.Infof("adding %s record for %s.%s pointing to %s", typ, name, domain, record)
+							log.Infof("adding %s record for %s.%s with content %s", typ, name, domain, record)
 							err := repo.AddDNSEntry(domain, tipdomain.DNSEntry{Name: name, Expire: int(expire / time.Second), Type: typ, Content: record})
 							if err != nil {
 								bail("Unable to add %s record for %s: %s", typ, name, err)
